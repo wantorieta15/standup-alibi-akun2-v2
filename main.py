@@ -1,64 +1,81 @@
-"""Standup Alibi Sprint -- Akun 2 (@wantorieta15) -- v2.
+"""Standup Alibi Sprint -- revisi Akun 2 (@wantorieta15).
 
 Satu baris alasan telat standup, ditulis ke entry.txt.
-Pure stdlib. Teks disusun dari fragmen bernama, lalu
-divalidasi panjang + sha256 sebelum ditulis.
+Struktur revisi: klausa berlabel dalam pipeline bertahap
+(ekstrak -> rangkai -> periksa panjang -> periksa digest -> tulis).
+Pure stdlib, tanpa dependensi.
 """
 
 import hashlib
 import os
+from pathlib import Path
 
-EXPECTED_SHA256 = "aff2c846869405abd00a594f23e41aae8b14bf7093d6730e06ce07dca2f4284c"
-EXPECTED_CHARS = 117
+TARGET_SHA256 = "aff2c846869405abd00a594f23e41aae8b14bf7093d6730e06ce07dca2f4284c"
+TARGET_LENGTH = 117
 
-FRAGMENT_OPENING = "I missed standup because "
-FRAGMENT_DEVICE = "my smart lock updated overnight, "
-FRAGMENT_TWIST = "forgot my face, "
-FRAGMENT_PUNCHLINE = "and now only opens for the previous tenant."
-
-FRAGMENTS = (
-    FRAGMENT_OPENING,
-    FRAGMENT_DEVICE,
-    FRAGMENT_TWIST,
-    FRAGMENT_PUNCHLINE,
+# Klausa berlabel (label, potongan teks). Batas potongan sengaja
+# berbeda dari builder: pemotongan mengikuti irama kalimat,
+# bukan mengikuti fragmen semantik aslinya.
+CLAUSES = (
+    ("setup", "I missed standup"),
+    ("cause", " because my smart lock"),
+    ("overnight", " updated overnight, forgot"),
+    ("twist", " my face, and now only"),
+    ("punchline", " opens for the previous tenant."),
 )
 
 
-def assemble_alibi(parts=FRAGMENTS):
-    """Gabung fragmen bernama menjadi satu baris alibi."""
-    return "".join(parts)
+def extract_text(clauses):
+    """Ambil hanya teks dari tiap klausa berlabel, buang labelnya."""
+    pieces = []
+    for _label, piece in clauses:
+        pieces.append(piece)
+    return "".join(pieces)
 
 
-def validate_alibi(text):
-    """Pastikan panjang teks dan sha256 output (teks + newline) benar."""
-    if len(text) != EXPECTED_CHARS:
-        raise ValueError("panjang alibi %d, harap %d" % (len(text), EXPECTED_CHARS))
-    digest = hashlib.sha256((text + "\n").encode("utf-8")).hexdigest()
-    if digest != EXPECTED_SHA256:
+def check_length(text):
+    """Tolak teks yang panjangnya bukan 117 karakter."""
+    actual = len(text)
+    if actual != TARGET_LENGTH:
+        raise ValueError("panjang alibi %d, harap %d" % (actual, TARGET_LENGTH))
+    return actual
+
+
+def check_digest(text):
+    """Tolak teks yang sha256 (teks + newline) bukan target."""
+    payload = (text + "\n").encode("utf-8")
+    digest = hashlib.sha256(payload).hexdigest()
+    if digest != TARGET_SHA256:
         raise ValueError("sha256 entry.txt tidak cocok: %s" % digest)
-    return text
+    return digest
 
 
-def resolve_output_dir():
-    """Direktori output dari env, fallback /output."""
-    return os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+def render_entry(clauses=CLAUSES):
+    """Pipeline: ekstrak -> rangkai -> periksa panjang -> periksa digest."""
+    sentence = extract_text(clauses)
+    check_length(sentence)
+    check_digest(sentence)
+    return sentence
 
 
-def write_entry(text, out_dir=None):
-    """Validasi lalu tulis teks + trailing newline ke entry.txt."""
-    checked = validate_alibi(text)
-    target_dir = out_dir or resolve_output_dir()
-    os.makedirs(target_dir, exist_ok=True)
-    path = os.path.join(target_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(checked + "\n")
-    os.chmod(path, 0o644)
-    return path
+def output_path():
+    """Lokasi entry.txt dari env MAKEFUN_OUTPUT_DIR, fallback /output."""
+    base = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    return Path(base) / "entry.txt"
+
+
+def emit_entry(sentence):
+    """Tulis kalimat + trailing newline, mode 0644 (bukan atomic-write)."""
+    target = output_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("w", encoding="utf-8") as handle:
+        handle.write(sentence + "\n")
+    os.chmod(target, 0o644)
+    return target
 
 
 def main():
-    alibi = assemble_alibi()
-    write_entry(alibi)
+    emit_entry(render_entry())
 
 
 if __name__ == "__main__":
